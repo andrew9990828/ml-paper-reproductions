@@ -1,7 +1,7 @@
 # =============================================================================
 # Author: Andrew Bieber <andrewbieber.work@gmail.com>
-# Last updated: 11/25/26
-# File: cnn_pixel_shuffle.py
+# Last updated: 12/21/26
+# File: model.py
 #
 # MNIST Digit Classifier
 #
