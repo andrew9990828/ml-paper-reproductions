@@ -40,6 +40,3 @@ hf_cache/
 /base_gpt/gpt_data/
 /base_gpt/wandb/
 /base_gpt/checkpoints/
-
-# Trained model weights (002_lenet_inspired_cnn)
-/002_lenet_inspired_cnn/data/weights/
