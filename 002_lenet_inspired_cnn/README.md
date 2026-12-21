@@ -96,6 +96,7 @@ python 002_lenet_inspired_cnn/cnn/evaluate.py final_run
 - `prep_data.py` downloads MNIST into `data/` and writes the three splits to `data/data_sets/`.
 - `train.py` writes the best weights to `data/weights/<RUN_NAME>.pt` and the plot to `plots/<RUN_NAME>.png`. Change `RUN_NAME` at the top of `train.py` for each run so earlier runs are not overwritten.
 - `evaluate.py` takes the run name and defaults to `final_run`.
+- The trained weights from my final run, `data/weights/final_run.pt` (about 85 KB), are included in the repo. You can run `evaluate.py` straight away to reproduce the test accuracy, without training first.
 
 To redraw the architecture diagram: `python 002_lenet_inspired_cnn/scripts/draw_architecture.py`.
 
