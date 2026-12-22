@@ -37,6 +37,13 @@ hf_cache/
 *.log
 
 # Ignore massive dataset
-/base_gpt/gpt_data/
-/base_gpt/wandb/
-/base_gpt/checkpoints/
+/000_base_gpt/gpt_data/*
+!/000_base_gpt/gpt_data/.gitkeep
+/000_base_gpt/wandb/
+/000_base_gpt/checkpoints/*
+!/000_base_gpt/checkpoints/.gitkeep
+/000_base_gpt/skeleton/gpt_data/*
+!/000_base_gpt/skeleton/gpt_data/.gitkeep
+/000_base_gpt/skeleton/checkpoints/*
+!/000_base_gpt/skeleton/checkpoints/.gitkeep
+wandb/
