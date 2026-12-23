@@ -21,14 +21,6 @@
 #   5. Validate, log, and save (adapter only for LoRA)
 # =======================================================================
 
-# Our LoRA layer and helpers
-from lora_layer import LoRALinear
-
-# The base GPT and data code live in 000_base_gpt/gpt
-from dataset import GPTDataSet
-from model import AndrewsGPT
-from torch.utils.data import DataLoader
-
 import sys
 from pathlib import Path
 from time import perf_counter
@@ -37,8 +29,40 @@ import tiktoken
 import torch
 import torch.nn as nn
 import torch.optim as optim
+from torch.utils.data import DataLoader
+
+# The base GPT and data code live in 000_base_gpt/gpt, not next to this file.
+# That folder has to be on the path BEFORE the imports below. model.py also
+# does `from attention import ...`, which is why we add the folder itself.
+REPO_DIR = Path(__file__).resolve().parent.parent.parent
+sys.path.append(str(REPO_DIR / "000_base_gpt" / "gpt"))
+
+from dataset import GPTDataSet
+from model import AndrewsGPT
+
+# Our LoRA layer and helpers (same folder as this file)
+from lora_layer import LoRALinear, freeze, inject_lora, count_params
 
 # ===================================================================
 # CONFIGS
 # ===================================================================
-mode = "lora"
+MODE = None
+R = None
+ALPHA = None
+LR = None
+BATCH_SIZE = None
+EPOCHS = None
+VALIDATE_EVERY = None
+VAL_BATCHES = None
+
+PROJECT_DIR = Path(__file__).resolve().parent.parent.parent
+PRETRAINED_WEIGHTS_PATH = PROJECT_DIR / "000_base_gpt" / "checkpoints" / "pretrained-final.pt"
+# ===================================================================
+# END CONFIGS
+# ===================================================================
+
+# Load the model
+pretrained_weights = torch.load(PRETRAINED_WEIGHTS_PATH, map_location="cpu", weights_only=True)
+GPT_CONFIG = pretrained_weights["config"]
+model = AndrewsGPT(GPT_CONFIG)
+model.load_state_dict(pretrained_weights["model_state_dict"])
