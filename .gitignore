@@ -36,14 +36,25 @@ hf_cache/
 *.tmp
 *.log
 
-# Ignore massive dataset
+# Experiment tracking
+wandb/
+
+# Base GPT data and checkpoints
 /000_base_gpt/gpt_data/*
 !/000_base_gpt/gpt_data/.gitkeep
-/000_base_gpt/wandb/
 /000_base_gpt/checkpoints/*
 !/000_base_gpt/checkpoints/.gitkeep
 /000_base_gpt/skeleton/gpt_data/*
 !/000_base_gpt/skeleton/gpt_data/.gitkeep
 /000_base_gpt/skeleton/checkpoints/*
 !/000_base_gpt/skeleton/checkpoints/.gitkeep
-wandb/
+
+# LoRA datasets and training runs. Keep plots available for the writeup.
+/003_lora/data/*
+!/003_lora/data/.gitkeep
+/003_lora/runs/*
+!/003_lora/runs/.gitkeep
+
+# Claude Code context. Local only, never push.
+CLAUDE.md
+.claude/

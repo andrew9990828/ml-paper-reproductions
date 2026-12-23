@@ -1,0 +1,19 @@
+.venv/
+__pycache__/
+*.pyc
+
+# Keep the split report linked from the README. Datasets and weights stay local.
+/data/*
+!/data/data_splits.md
+
+# Claude Code handoff notes (personal, not part of the project)
+CLAUDE.md
+
+# Personal info file (not part of the project)
+information.json
+
+# Editor / OS
+.vscode/
+.idea/
+Thumbs.db
+.DS_Store

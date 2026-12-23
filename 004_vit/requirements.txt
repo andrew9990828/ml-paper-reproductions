@@ -1,0 +1,10 @@
+# Python 3.10, CUDA 12.6 build of PyTorch
+# Install with: python -m pip install -r requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cu126
+
+torch==2.14.1+cu126
+torchvision==0.29.1+cu126
+numpy==2.2.6
+pillow==12.3.0
+matplotlib==3.10.9
+tqdm==4.70.1  # optional, only for download progress bars

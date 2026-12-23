@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Random shift</title>
+<style>
+:root{--bg:#f4f5f3;--ink:#1d2327;--mute:#59636a;--line:#cdd3d1;--move:#c2410c;--same:#15803d}
+@media (prefers-color-scheme:dark){:root{--bg:#161a1c;--ink:#e6e9e7;--mute:#9aa5aa;--line:#363d40;--move:#fb923c;--same:#4ade80}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+main{max-width:1080px;margin:auto;padding:20px 16px 40px}
+h1{margin:0;font-size:28px} h2{margin:26px 0 4px;font-size:19px}
+p{margin:4px 0 10px;max-width:80ch} .mute,figcaption{color:var(--mute);font-size:14px}
+.top{position:sticky;top:0;z-index:1;background:var(--bg);border-block:1px solid var(--line);padding:10px 0}
+.bar{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+label{display:flex;gap:8px;align-items:center} output{width:3.5ch;font-variant-numeric:tabular-nums}
+button{font:inherit;padding:4px 12px;color:inherit;background:transparent;border:1px solid var(--line);border-radius:4px;cursor:pointer}
+#score{font-size:20px;font-weight:600;margin-top:6px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:16px}
+figure{margin:8px 0;min-width:0} canvas{display:block;width:100%;height:auto;image-rendering:pixelated}
+figcaption b{color:var(--ink)}
+.pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:16px}
+.zoom{display:grid;grid-template-columns:repeat(2,minmax(0,220px));gap:16px}
+pre{overflow-x:auto;font:14px/1.5 Consolas,monospace}
+footer{margin-top:28px;padding-top:10px;border-top:1px solid var(--line);color:var(--mute);font-size:12px;overflow-wrap:anywhere}
+</style></head>
+<body><main>
+<h1>Random shift, as your ViT sees it</h1>
+<p>Slide the image a few pixels. The label is still Highway, but the 8 px grid stays put, so it cuts different tokens.</p>
+<p class="mute">Try <b>Rotate</b> or <b>Flip</b> first and watch the count stay at 64. Then move a slider by just 1 px.</p>
+
+<div class="top">
+  <div class="bar">
+    <label>left / right <input id="dx" type="range" min="-4" max="4" value="0"><output id="dxv"></output></label>
+    <label>up / down <input id="dy" type="range" min="-4" max="4" value="0"><output id="dyv"></output></label>
+    <button id="random">Random shift</button>
+    <button id="rot">Rotate 90&deg;</button>
+    <button id="flip">Flip</button>
+    <button id="reset">Reset</button>
+  </div>
+  <div id="score" aria-live="polite"></div>
+</div>
+
+<h2>Does it break the grid or the dims? No.</h2>
+<p class="mute">The crop gives back exactly 64x64 before the model sees anything, so the grid is still 8 x 8 patches of 8 x 8 pixels. Only the values inside them change.</p>
+<pre>                     no shift           any shift
+image                [3, 64, 64]        [3, 64, 64]
+  pad                                   [3, 72, 72]    temporary
+  crop                                  [3, 64, 64]    back to normal
+batch                [B, 3, 64, 64]     [B, 3, 64, 64]
+patch embedding      [B, 64, 192]       [B, 64, 192]
+CLS + positions      [B, 65, 192]       [B, 65, 192]
+head                 [B, 10]            [B, 10]</pre>
+
+<h2>1. Pad, then crop</h2>
+<p class="mute">All three are drawn at the same scale. The orange box is exactly as big as the original. The snapshot never shrinks, the canvas around it grows.</p>
+<div class="row">
+  <figure><canvas id="orig" width="432" height="432"></canvas><figcaption><b>Original</b>, 64x64. Click any patch to inspect that slot.</figcaption></figure>
+  <figure><canvas id="pad" width="432" height="432"></canvas><figcaption><b>Padded</b>, 72x72. Outside the dashed line is mirrored. The orange box is the crop.</figcaption></figure>
+  <figure><canvas id="out" width="432" height="432"></canvas><figcaption><b>What train gets</b>, 64x64 again. Same grid, different contents.</figcaption></figure>
+</div>
+
+<h2>2. The sequence the ViT receives</h2>
+<p class="mute">The same 64 patches in token order, left to right and top to bottom. CLS goes in front of these. A green bar means the patch holds exactly the pixels of one original patch, even if it moved or turned. An orange bar means the grid cut it differently.</p>
+<div class="pair">
+  <figure><canvas id="seq0" width="542" height="154"></canvas><figcaption><b>Original tokens</b></figcaption></figure>
+  <figure><canvas id="seq1" width="542" height="154"></canvas><figcaption><b>Tokens now</b></figcaption></figure>
+</div>
+
+<h2>3. One token up close</h2>
+<p class="mute" id="which"></p>
+<div class="zoom">
+  <figure><canvas id="z0" width="240" height="240"></canvas><figcaption>Original</figcaption></figure>
+  <figure><canvas id="z1" width="240" height="240"></canvas><figcaption>Now</figcaption></figure>
+</div>
+
+<h2>In code</h2>
+<pre>shift = RandomCrop(64, padding=4, padding_mode="reflect")
+
+image = shift(image)     # [3, 64, 64] -> [3, 64, 64], train only, same label</pre>
+<p>There are 9 x 9 = 81 positions. With the 8 flips and rotations that is up to 648 versions of each training image, and none of them use pixels from another image.</p>
+
+<footer>Image: Highway/Highway_2361.jpg from EuroSAT (Helber et al., 2019, https://doi.org/10.5281/zenodo.7711810), MIT license, Copyright (c) 2023 Patrick Helber. Contains modified Copernicus Sentinel data [2015-2017]. The full notices are in citation_pretrain.md.</footer>
+</main>
+<script>
+const RGB = Uint8Array.from(atob("OVFpOVFpO1NrQFZtRlhuSllsZ2+EWmV5P1RpO1RqOlBnOU9mN1BmOlNpPlJqPlBmS1trUmJySFZwRVVuRFZqR1hqTFxsVmZ2VGV3Ok9iNlFkM09kMk5jNFBlN1JnNVBlNlFmNlFmP1VsOFFnN1FoMk5kMkxjMUtiMExiMExiM09kME9jMFBlLk5jME9kM09kN1BmPFJnQFRsSVhvV19yb3KDeXqMb3CCZWx+WWBzU1dwXmB3bWuAVltuP0tjPE5mOVFpOVFpPFRsQFZtRlhuSlluZXCEWWZ5P1RpO1RqOlBnOU9mN1BmPFJpPlJqPlBmSllsUWBzSFduRVVsRVZqR1hqTFtuVWR3VGV3Ok9iN1BkM09kMk5jNVBlN1JnNk9lN1BkOlBlQFZtOlBnN1FoM01kMkxjMUtiMExiMExiM09lME9jMFBlL09kME9kNE9kN1BkO1BlQ1RoS1hrV19ybHOFdnyMbHGEZW2AVmF1UlhwXGF3a2yAVltvQExiPE5mN09nN09nO1NrPFJpQFBnVGN4X26DRVZqQVZrPlRrOFBoOFBoNk5mO1FpO09nQlRqTl1yUmF2TVxxTF1xSVpuRFVpRVRrTFtyUGF1QFVoN1BkNE9kNE9kOVRpPVZsPVNoRVhpTF9wRlhuOU1lNExkMkxjN1BmN09nMExiLk1iM09lM09lME9kME9kM09kNE9kN0xhQ1JlaXGEcHeJZ2+CZ3KEWWZ3Ul9yR1hsQlNnTFhuV190X2R4WWBzSlZsPU1kOVFpOVFpOFBoOk5mQVFoYG+ETF50Ok9kP1NrPFJpOlJqOFBoN09nOU9nPE5mSFhvSlluSFdsRlVqSVpuTF1xS1tySllwRFNqTV5yRFlsOlBnNVBlNE9kN1JnOlNpOlBlSFtsUmN1TV9zRltwPlRrNk9lOU9mOVJoMU1jMExiL0thMU1jL05jM09kNU5iO1BjTV5yZnOGbHOFY2x9S1hpQFFjP1FlRVdrQVZrPFFmQVJmTVlvUFhtU1twTFhuR1ZtOlVqO1RqOVJoPFFmSltvVmd7PFBoOlBoPFBoPlRrO1RqN1BmNk5mOU9mQVFoWml+VGB2SFdsQ1RoRVVsR1duSVlwTl10Tl1yT2F1PVJlPlRrOFFnM01kM01kNU9mM0xiQFVqPlNmO1FmQFZrRVptRltuPVFpOU9mMk1iMU1jMk5kMk5kM09lMkthR1hqXW19ZnWIWGd6SFdqSVpuRFluOU9kN01kOlBnPVNoQVZrRVZqSFdsSVhtSVhtRlVsS1tyQlVmQlRoPlBmR1ltVGV5S11xNkxkN09nPVNqRFpxPFJpN1BmN09nOE5lRVVsWWV7WGV4UWB1SlpxQ1NqQVFoQ1JpTFhuU2J3SVtvOlBlPlRrOFBoNU1lM01kNE5lNE1jPlRpQFZrNE1jNU5kP1RpSF1wRFhwRFhwPFJnOE5jN01kNk9lNU5kRltwZXSHZHGCSlttP1FlP1FnQVVtQFZtN1BmNk5mNk5mOlBnP1VqSFpwRlhsQ1VrRFZsQ1VrQFJoX2ByXGF0TVVoV2R3UWBzQVNnNk9lOFJpPFJpQVduPVNqPlRrOFBoOE5mR1duT15zS1pvTF1xT151R1ZtRFJsRlJqU1twV2R3PlNoNVBlN09nOFBoOFBoMk1iM05jNE9kP1VqSF5zNE1jM01kMkthMkthOU9mR1xxTl9zT15xRlVqQ1JnSVpuX3CEVWZ6QVNnN01iNkxjOlBnPlRrOlBnN01kOVFpOVFpOlBnOlBlPVNoPlRpN1BmNU5kOlBnOU9mk4eVkIiXb3GAY2p8UV5vRVhpOlNnN1JnO1FoPlRrOlBnO1FoN09pN01lSVlwSFdsQlNnQ1RoSVhvSFduSVhvSVVrYGd6U1tuOUtfNk9lNExkOFBoOFBoNlFmOVRpNlFmPVNqPFJpM0tjM01kM01kNExkNkxjP1FnSlVpYGh7anKHanWJX2x/Tl9zOE1iOU9mOFFnNE1jMkpiOU9nOlBnOU9mNk5mO1NrPVNqO1FoOU9kOU9kNE9kMk1iNE5lNU9mrpSdqpafiICNaWt6WGFyTF1tQ1hrPFJnPFJnOlBlNk9lOFFnOU5pOExlTFx1TFtySFduRlVsRFRrQlJpSVlwSldqaXCCV15wSFVmP1FlNUtiNExkNE5lM01kNlBnOVFpN09nNU1lNU9mNE5lM0tjNkxkOEpiSlluZWx/Y2p8WWR2XGl8T2B0PU9jOE5lOFBoOFBoM0tjMkpiNExkOU9nOE5mN0xnO1FpQFZtQFVqQlRqOk9kNE1jMk5jMU1jMk5krZaeqZiijISRa2p4WGFwUmJyS15vRltuRVptQldsOlBlOlBnOU9nOk5nR1dwTFtyTFtyTFxzTFxzR1duRVZqSVZpXWV4XmV3Y26AUmF0PlNoOFFnNU1lNU1lNU1lOFBoOFBoN1FoNU9mNU1lOExkPlBmUF92a3eNdX2QWmJ1R1RnT2B0SVtvPFFmNU5kMkxjNExkNExkMkxjMUtiMkpiNExkOE1oOE5mN01kQVZrTV10PlBmNE1jMk5jMk5kMk5kfniGfHiGhoWTbnGAXWZ1VmN0UGFzTl9xTl9xTl9zRVdrQ1VrQFVqQFJqRFRrSFduSlpzR1dwSFhvTl10S1pvSllsSFNpSVRoVmFzVmN0SVpuRFluO1FoOFFnNk5mNExkMUtiM01kM01kOU1lTVlva3OIbnmNWmZ8SVpuP1FlOEpgPlNoRltuQFdpOFFnMkxjM0tjNExkM01kMUtiMUtkMUtkNExkOE5mO09nRVdtSlxwO1BlNU5kNE9kM09lMk5kVVxvVFttb3aGXmd2W2d3V2R1UWJ0T2B0UWJ0UWJ0T2B0TV5ySVtvSVtvTFtwTFtyRlZtQlJpRVRrTVlvTVxvUV5xUFhtT1dsUlptT1psRVRpQVNpRFluRVpvQ1dvP1VsOE5lN01kN0tjR1ZtaG+CaG+CWmV5QlFmO1BlNkxjOE5mPlRrQVZrRl1vPFVrNU1lM0tjM0tjNExkNU1lM01kMEphNU1lO1FoQVZrR1lvRFZqPFFkPFJnN1BkNU5kMk1iQ1NqQ1RoSVpuRVZqWml8VmV4SVtxSlxyTmB0UWJ2Tl51TV5yUGFzUWBzU2BzUl50R1duRlVsTFhuS1ZqTltuT1dqXF1xXV5yYGV4U1twSFRqRVRrRFRrR1duS1xwU2J3T15zRlJoUVluZm2Ac3qMZ3CBT19vRFZqOlBlNk9lO1FpQFZuO1FoQlhtQVdsN1BmM0tjM0tjOU1mOU1lOU9mOU9mPVFpQVZrRVdtRFZqRFZqRFZqSVxtSF1wQ1htPVJnPFBoO1FoOlBnP1VsUWN3SFpuPVFpPlJqQldsSlxyR1lvTV10T15xU2J1VmF1UVxwTFhuW2Z6YWd9XWR3WWF0TVRnZ2Z4aGd5bXKFXWV6Ul1zUF92SllwR1ZrQ1JnT1xvVmF1ZGqAdXqOam+CXGNzV2NzTl9vSV5vQ1luQlhvPFJpOU9nO1FoPFJpPlRpQFZtPFJqNUtjQVNrTV91RVpvQldsQlRqQFJmQlRoRFZqRVdrRVdrSVpsTV5wUGF1TF1xPlRrO1RqOlJqOFBoPFVrOlNpOlNpOlNpQVduRFhwQlZuR1lvSltvUWBzVmF1UlpvVFtuaGt+bmyBbGt9Zml8WF1wZGd6Zmt+Z26AY2t+U191U2J5UF90Tl1yTl1ySFRqTFdrbXWKcnmMY2p8WGN1T19vTl9vUWR1R1xvP1RpPVNqN1BmOlNpOlBnO1FoSFx0R1tzOkxiRFNqUGF1SlxwQldqRVptQldqP1RnQVZrQldsQ1VpRldrSlttUF9yT15xPFVrO1RqO1NrOFBoOVRpOVRpOFJpN1FoO1NrPlRrO1FoRltwUWJ2U2BzUl9yV19yYmd6b3CCcGt/a2h7YWR3XGN1ZGt+XmZ5UFttVWJ1RlVsRVVsR1duR1duT151TFhuU15yWmV5W2N2VWByTVxvS1xuTF1vTWBxTmFyTF5yQ1htQFZrO1FmOU9mOU1lQlRsSFhvRlJoWWF0VV1wTltrS11rS1xsSl1sRllqRFZqQldsQ1VrSVtvTVxvT1xtU15wOlNpOlNpO1FoPFVrO1ZrOFRpOFJpN1FoN1FoOlJqO1FoTV91U2J3UF1wUF1wVWByYWh6bnGCcm+Ca2p8W2B0UVxuU15yTFtuRldrQlRqOExkOU9mPFJpPlBoQ1FrT1tzXWh+UF1wRFNoSltvTl9zTV5wTF1vTF1vTV5wT2BySVtvSFpuPlNmPFFmO09nQVNpRFBmWF9xeHeHbGp3aW15YGhzWmZyU2FuTV1sSVpsSFpuR1ltR1ltS1ptVFxvYWh6PFVrPFVrPFJpPFVrPlluOVRpO1VsOFJpN1FoOVFpPlNoVWZ6UmF2TVxvS1ptTVprUVlsWF9xYmV4Y2h7V190TltuSVhrQ1RoP1RpOlBnOVFpOFBoOU9mPlBoTlpyWGJ7U2J3SFltPE5kQldsSVtxS11xSVtvSFtsSFtsTF1vT2ByTWBxRFZqQldqQVZrSVlwVWJ1cneKhIKQgn+Kf3+Jd3mFeoGLcXmEZ3F9V2NzT1xtSllsSFdqU2BzYml8dXqNQlhtQlhvOlNpPFVrP1huO1ZrOFJpOFJpOVFpPVNqSlpxV2Z7TF1xTF1xTV5wTl1wSFdqSldqTFdrUVxwTVlvTVxxSFltQ1VpPlNoO1FoPFVrPFJpQFJoVmV6aXSKV2J4RFRrP1RpOlBnOlBnPlJqQVVtRl1vSmFzSV5vSl1uSltvSlxwSlxwRVptRVdrSVpuT15xXWh6cnWEd3mGdniFeHqGfoCMiIqWf4GNcnaCam1+XWJ1YWl8aHCDb3KFbG+CP1VsPlRrOVFpOVFpPVVtQFhwPFRsO1NrPFJpQldsW2p/U2J3P1FnQldsRVpvTF5yTF5ySFltSFdsSVhvSFduSVhvSFltRVdtQFVqP1NrPVNqOU5jRVZqWmd6Y26CS1dtQFJoPlRrOlNpOVJoO1RqN1BmQVpuRF5vSV5xRltsRlhsRVdrSFpuSVtvSFpuRVdrQFNkRVZoUFttVl9wV2BvXWNxYWNwb297bmx5b217gH2OfHuNcHGFa2yAcG+BiombPFRsO1NrO1NrO1NrN1FoPFRsQ1lxRlpyQVVtSFhvYm2BTltuOU9kOVRpOlJqP1VsQ1htSFpwS1tyS1pxS1pxSlluSFhvSlpxRlhuRlhuRVdvQFBnTFhuW2h7SltvQ1VrQFVqPFJpOVJoOlNpPFVrOFFlO1RqOlNnRFlsR1xvRFlsRFZqRllqSl1uS11xQldqO1BjP1RnO01jO01jPlBkR1RlSE5eXF5tcW5/fXqLgX6Rc3CDc2+AjIWXoJmppqCuOlJqOVFpPVVtPVduOFJpOVFpP1VsR1tzQFRsRlZteoGUWmV3PVNoOFRpNlJqN1FoPVNqQVVtRVdvTV12Tl51TV5ySllwS1pxSVhvS1pxTl10TVxzXWl/VmV6P1FnQFZrQFZtOlBnOVJoO1RqOVRpNVBlOFFnOVJoPVNoQllrRVptRFlsR1prTF9wS2BzR1xvQ1psQVhqOU9kO1BlPlBkR1RnYmd6gH+RioaXdnKDd3CCg3yOm5Skp6OylpSie3qIOFJpOFJpOVNqOlRrOlRrOlVqO1RqPldtO1FoSVpufoGUbnOGQVZpN1NoNlJqOFJrN1FoN09nOlBoQVVtRVpvS1tyUWB1Ul50UV1zU191UV1zWGR6W2p/RlZtOk5mOlNpOlJqOFFnQlhvPFVrNVBlNlFmN09nN09nNU5kOVJmQ1luR1xvSl1uS15tSF1uS2BxTWJzSV5vQ1VpQlFkUVprdHeIhIOVf3uMdW6AgXiJnpOhrKSxnZupen2OYmt8SVZnOVJoOVJoOFJpOFJpOFNoOlVqOVRpOFNoOVJoRlhsa3CDc3iLQlRqN1FoN1FoNVFpNlJoNU9mNU9mN09nO1FoP1RpS1tyUWB1U191VGF0VF9zX2p+UF90QFJoO1FoNU1lNk5mOFFnQlhvO1FmNE1jO1RqOVFpNk5mNk9lOlNpPVNoQFZrSFtsSl1uSFtsS15vT2BwTV5uUl9wY2t+dnmKe3iJcm59e3SElI2dqaKypZ+th4WSXmR0TltsRldrOU5jRVptRVpvQFZtPFJpOFBoOVFpOlJqOlRrOFJpPFJnVmF1X2p+PVFpN1FoNlBnNFBmNVFnM09lNE5lNU9mNU1lNU5kOlBnPlJqQlRqSlluX2p+ZG+DTFtwQVNpPFJpOlBnOU9mPFJpPVFpOlBnOlBnPVZsOlNpNk9lO1RqPVZsO1FoO1FmR1ltSltvRVRpSVZpTllrXmZ5bHOGdXqNb3CEdHGCjISTp5yqpaGvj46ebXCDUVluQ1RoPFFmOU9mOE5lUWJ2T2F1TF50Q1dvP1NrPVNqO1FoPFJpO1RqPFJpR1ZrUmF2RVlxPFJpNk5mNE5lNE5lM09lNE5lNE5lNU9mNlBnNk5mOE5lOkxkS1pvYmp/WGN3R1ZrRFZsQlZuP1VsOlBnO1FoPFBoPFJpO1FoPFJpOlBnOlNpPVNqPFJpPlNoO1BlRlhsSVhrT1puV11zaW6CdHeKcnGDc3KEg4CTm5ipo5yslJCfcXOCV15wSFRqQFJqO1FpNlBnNk5mNlBnT151Tl9zTFxzTV5yS1xwSVpuSFhvQ1VrPlNoPlNoQ1VrVmZ9U2V7TF50RlpyP1VsOlBnNU5kM01kM01kM09lNlBnN09nOU1lRFJsXGR7ZWuBVWB0S1pvRlhuQFRsOlBnO1FpN09nOlBoOlBoOlBoOE5mOE5lPFJpPlNoPFFmPE5iO0xeRlZmVWJzaG+Cc3aJeHeJdHCBg3qLl4+epZ+tkpGfd3qLXmZ5SVhrQlRoOk5mOE5mNlBnNFBmNlFmNFBlRVVuRVVsR1duUWB1V2R3WGV4VmN2TlpwSlluTF1xSVlwSFpwQlRqRlhuSVtxTmB2SF1yQFZtPFJpOFFnM05jNk9lOE5lQFJqVF91eICViZGkUV5xQ1RoQVZrQ1dvPVFpOlBoOlBoOU9nO1FpOlBoOlBoPVFpQ1VrRVZqSFdqUF1uWWR2Ym5+bXSGcHOEc3CBgXqKmI2dr6Kzp5ysf3uJZWd0VF1uQVBjPlBmO1FoN09nNlBnNVFnNFBmNlJnM09kO1FpO1FoQVNpVWZ6Ym2BXmZ5XmZ5V19yV15xV19yTlpwRFRrOk9kPlJqQlRsR1lvTV91UWN5TV10SFpwQFVqPVJnPU9lTFtwX2p8f4ubgZGhQFFjPVJnPFJpTWJ3QVZrQFRsQVVtQFRsO1FoPlRsO1FpQFRsQFFlR1JmVFttbnWFe4GRdHmMaGl7d3OEk4iYq56ouq23raKwi4eWbWx6aWx7WF9xQE1gOktfNEpfNE1jM09lM09lNVFnOFJpNE5lOFJpOVFpPFJpSlxyUF90U2BzWWR4Ymp9Z26AYml7UV5xR1duQFRsQFZtP1NrOkxkPlBmRFZqS1tyUGB3UWN5TV5yVGF0YW5/WWR2S1tqS1xsP1RlPlRpPVNqRFluPlNoRFhwQlZuRVlxPVFpO09nPU9lQE9kUFtvbHGEe3yOdXeGcG99cm+AiISTn5emoJSirqGrppqmfHiGamx7aW9/aXKBZG1+YGt9XGl6SlttO1BjNkxhM0xiNU5kNU5kNk9lNlBnNlBnOFJpOFFnO1FmQVZrRlhsT2B0XWh6ZG+BTVxvPlBmPFBoPVNrPlRrO1FoNkxjNkxhO09nRFZsSlpxV2R3a3OGYmt8SllsRllqQldqQldqQldsRFluR1lvQVZrQFRsPVFpQVZrQ1VrSVhvSlVpXmN2goOVfX6QcnGDcm5/gnuLmpKfqZ+qn5WggXmGiYWTe3qIV11tS1dnTl5uUmNzVWJybHWEg4uYcXmGXWZ1UFttQVJmPlBmOUthQVNpN1FoN1FoNU9mNlBnN1JnNk9lOFFnPVJnR1hsT15zSltvQ1VrPFBoOlBoPlRrP1VsQFZtPVNqOU9mQ1VrRVRpWWR4anGEWGN1SFltQllrPVNoPlRpQFVqQldsRFluR1xxQVZrQFJoSVlwSFRqVF91Z2yAeXiKfHiHcGx9gXqKloubpZmnpZmjl42Wh3+McW98Z2l4ZGt9X2t7Tl5tQlNlQVRlRVVlT1xsYGp2ZW16dHuLc3yNX26BVWR5TVlvUV1zOFJpOFJpNlBnO1VsPFdsOVRpOFFnOlBnPFJpPVFpO1FoPFJpPlJqPlJqP1NsOk5nPFBoP1NrP1NrRVVsWmV7ZW2EW2Z8UF92QldsQFZrPlRpPVNoO1RqOVJoOFFnRltwTFxzSFRqVF9zYGZ8am+FbnCFb26AenaFlImZqZmkrJulopOanJCaiIKOcG99bG9+ZGt9Vl9wX2h5X2t7TVptQlFkQFJmOk9iO01hPlFiSlluUGFzUWR1V2h6Ym1/Y2p8OVNqOVNqNk9lPVhtQ15zQFtwPFRsOVFpOlBoN09nOFBoN09nOlBoQFRsQlZvP1NsP1NrQVNrQFBpU193Z22DWV91SFNpQlFoPlNoPlRpP1VqPFVrOlNpOlNpPFJpQVNpUFxyXGR5bnOHbW+EaGt+cnOHiYialJCfm4+bp5ehqpmhnI+YhYKNZmh3Vl1tWGR0WWR2T1dqTlZpYmp9Xml9SFdsPFJnOlNpO1RqN1BmOlBlOE1iOE9hPE9gUFttXWR2NlBnNlFmQltvQVxtRWBxQ15xRFpxQFZuQFRtOlBoNk5oN09nNU1lN01lO1FpQFZuQ1dvRFZuR1NrZGqAeHmNZ2h6VVxvR1JmQlNlPVJlO09nOU9mPFJpPFFmQVFoT1tzYmqBcHWLamyBcXKGgoGTkI2eg4CRfniGlIqVnJCakYmUgoCNbXODTFdpQVBjR1hqUF1wV2J0Vl5xTVhqT1xvRVZqO1FmNlFmN1JnNlFmOFFnN1BmOFFnOE1iTFhuWWF2PFZtPFdsTGZ3R2FyRGBuSWBwSVlwRlVsS1tyP1FpOU9nOFBoN09nOE5mN01lOlBoPVNqQlRsT1lyZ2yCc3CDdHGCcXKEZGt9XWh6UmF0Q1NqPlBoSFhvUmF2X2qAaW+HaG2DbG6DfYCTiYqehoWXdXKDbmd3fniGkIiVfXeDaWh2X2Z2VGF0RVZqQFJoP1FnRlVqW2Z6YWh6UVhqTllrQlFkPFJnOFFnN1JnN1JnO1ZrNlFmNU9mN01kTFtyVGB2PVhtPVhrRF9wRmBvRl1tU2R0Z26BXWJ1XGR3RVRnQFVqPVNqPlRrOlBnOE5mOFBoN09nOk5mVWF5Wl91aWZ5dHB/cW5/eXiKeHuMbXSGVl5zVFxzYGt/bnaLbXKIa2yBfHqPi4yegYaZam+CX11yamV5gnmKenGCbGh5WllrTVRnSVZpRFZsRlhuRVVuQVFoQFFlTllrbXCBbG59XmR0U15wR1ltOlBnN1BmNU9mN09nNk5mNE1jO1FoUGB3TVxxPFdqPFdqP1prRF5vSl9wVGR0dHmMe3yOb3WFUl5uR1ZpQ1RoR1lvQFVqOE5lOE5mOlBnRlhwWGR6Wl9zmpeoko6dZWJzcW5/Z2Z2aWp8bW+EdHaLcnWIb3CEe3iLkIufmJSleXiKVVxuS1JkYF5zhn+RiX6PjYCRhHuMZWJzWl1wS1ZoQE9kP09mUmF4UWB3SFdsUV5xdHqKdHeIYWh6XGl6SlxwO1FoN1BmNU9mNU1lOFBoOVJoQlhtTFxzRlVqPVZsPVZsPFVrQlhtTWJ1S1xuWmV3bXSGdnyKdnyKaW9/WWJzVWBySltvO1BlPlJqRVVsXmqAZW2AZGd4pKSwj42aYmFxcnOFdXSEeXiKd3iMbWuAeHSFkImZpJmpmZGgfHWFcG+BV1xwXWR3cXCCgHmJoJKjtqSyuaiypJSfqZ6skI6ccXSFUllsZXCEXGl8UFxyVWF3V2R3SldqRlhsSF1wPlRpOlBnOFFnNlFmOFBoPVVtO1RqRFpvT192SFdsPU9lO1BlPFBoQldsRFluQlRoQFFlRlNkVV5taHB9dHeGbXODZW5/Ul9yQVNpQ1VrRlJoZGt+dnmKbGt5eXeCb297YmRzeXqMe3qMdXSGcnGDh4SXoZqqp6GvmJCff3mHd3OEdXSGY2h8Zm2AdHWHiYWUopenppajrpqltaGqsaGurqOzmJWmZ219VV1wUV5xTlpwS1pvQlFoQFJoOU9kOFFlN01iOE5lOFFnNk9lNk5mNU5kOlBnRFluR1lvRldrTFRrSFRqSVpuRFZqQldqQVhqPlNoPVJlQFFjUV5vZ25+cHaGanOEUFtvR1duR1ZtTVRnc3SGhoKQdW97dnN+f36Mfn+TbG2CcG6Dd3SHlZOhoZ+tj46cfH6NcHOGcXSHfn+TeHmNXWR2W2R1YWh4Z2p5eXeFf3mHgnaCi32KkISSkIiXe3qKZGt7V2J0TltuTl9zTl51RVRpTl9zPlNoOE5jOk9kPlNoPlNoN01iNk9lOU9mPFFmTF50P1RpP1RpaG6EZ2+EY3KFRVdrRFlsQ1luPldtPldtO1FmQ1VpVWJzZXCCYm2BR1NpSFduTFhuXWBzjImanpali4OQiYWTf3yNdHGEe3mOkY+kg4CTh4WTdnWDXmR0UVlsSVVrTVhuXWN5cHeKYml7Xmd4Yml5XmR0XmFyZGNzbmt8dm9/fHWFfHiHbm17Y2Z1WV5xTVhqRVZqRFZsRFVpSFhvPlNoOk9kQ1VpUmN3TV5yQ1VpPlNoP1FlRFNmVWZ4RVptQFZrW2N2WWR2S1xwQ1VrQVZrQFZrPFVrPldtP1VsPFFmPlNmRlhsSFpwPlBmQVFoSVRoamt9nJqompalf3uKfXmKhn+Rk4ycnpqpiYiYbm+BZGV3T1RnRFNmPFFkOU1lOU1lQVFoWGV4YGh7W2J0Y2l5Zmx8U1hrT1RoUldrWV5xZWd2cnF/cW99dXGAdHCBYGN0Q1RmPFNlPFFmPlNoO09nOU1lRVRpVWJ1VGF0UV5xUF1wU15wX2h5YW5+RVptPFVpSlZmSVZnQlFkRFZqQVZrPVNoOlNpPFVrQVduPVNqPlRpPlRpPVJnP1FnSFdsXGR3fXyMhICPd3OCdnKBjIiZnZqrl5WjdXeEWVtqYWR1cXaJWGN1QlRoOFFnNE5lNk9lOU9mQ1RoXGd5anGDc3aFeHuKYWR3YWZ6XWV4UlptVVtrX2Fwa2d2dG19d3CCbW6AT19vQllrQldqQldsO09nQVNpWmV5WmF0WGBzWmJ1W2N2XGR3XmV3VmJyQ1ZnPlVnWGFyV2NzSlVnSllsQFVqOVJoPFVpPVZqPlRrPVNqP1NrQlRqR1ZrVmN2a3OIen2Qg4CRf3iIiYGQnpWmnJqogYSTXGd5Q1BhUVprbXSEZG1+UV5xQlRqO1FoOFBoN1JnOFFnPE5iU2Bzb3aIa259e3qIgH+Nf4GOcniIXGJyZWZ4aml5ZWFwX11rYF9xXWJ1Tl5uSV5vT2JzSFpuP1FlTl1wfoOWcHOEXGF0XGN2W2F3WWF2UVxwQ1JlTFtuSlttdH+RdH+RdHuNYGh7RVZqPVJlQFVqP1VqQVZrQ1VrSFhvUFx0ZW2CbnOHb3KFcG+BioaVmpSin5ioj42ba259TVlpPU9jO1BjS1ptU2BxTl1wSltvR1lvPFBoO1FoNk9lOFFlPFFkS1hpfYKVdXeGXF5rZmh1X2JxXmV1X2h5b3KFb3CCeHeHfHuLX2JzUlptRlZmS15vT2F1TV9zSVpuVGFyeH6OaGt6W2J1WGB1WmB2U15yTFtwQ1RoVWR5UWBzTl9xUF1udHmMgIOUanGDUVxuR1ZpRFVpRlVqT15zXWh+cHaMdXeMcnCFfHmKko6cpZ+rlJGcfX+OXGN1SFhoO1BjNU5kOlNpPFFmPVJnPVJnRFluSl90TV91SV5zQFVqPFJnP1FlSFNlj5WliYqcUFNkT1ZoSldoRldpTV5wVF9zXGN2a25/dHeIYml7YGt9Tl9zQlRoQlRqSFhvVGN4WWR2bHODWWJxUV5xT15zUl50Tl1yR1hsRFVpTF1xTF1xUGF1VF9xb25+kIybnJurf4WVa3OGXWh6YGt/a3OIaW6Ca2yBfXqPj4ucnJinmJSik5CbfHyIWmFxRVRnPlRpNU5iM0xiOlBnO1FoO1FoNk9lO1FoPlNoR1lvSVtxRFluQVdsQ1hrSFVmcXeHhoKRa2d4UllsRFNoPFFmOU5jQVBnVWB2WGBzWWF0WWR2VWJ1SFltQFJoQVNpQVFoR1RnUVxuZ3CBUV1tQE9kPU9lQ1VrRVdtPVJnPFFmQFJoRVVsX2p+Y2h7eXGAoJWjnpypeXuIfYCRgYSXe32SaGp/cnCFh4KWnpepmpalgX6PbGt5fX2JZ215RVRnO1BlN1BmNU5iP1RnSVtvQFVqO1FmOFFnOU9mOU1lPFBoQlRqPlNoO1RoQVdsQlRoX2V1lYOPo4+bdHCBSFBlPU9lOExkQFBpRFNqRFRrSltvUF90UmF0S1xwSltvSltvSVhtVmN2X2d6Y2p8TVVoPU1kOlBnOE5lOFFnN1BmOE5lQVVtRFZuam+Cb25+nZGfsKKvhn6LeHaEe3qKd3aIfnyRgoGTmJWompeoioeYcG9/Xl1teXuIhIiUWWJxP1FlN1BmNE9kOlNnT2F1VWZ6R1xxQFZrPlRrPFJpQFRsS111Tl9zRlhsPVNoOlBlPVJlVFttkoKNrZmkfnqJXWR3SltvRFZsS1tyQFBnOk5mPVFpRFZsSFltSlxwTmB0TV10TF1xaneKZW2AZWp9WWBzQ1VrOVFpN1FoNU9mNU9mOFBoO09nP1NrhIKQh4GPrqCvpZWijYGPjIOUfHmKfHuNk5ChnpyqkpGfdHeGVV5vTldoY2VxlpmieoCMS1hoOk9kNk9lN01kQVZrSFpwSVlwP1RpPVNqPlRrPlRrRFZsUGF1VmV6VmV4UGFzSFtsRFZqRVJjaWh2i4eVdXiJanOEVmV4Vmd5Y3KFSltvO09nNkxjOE5lOU9kPFFmQldsSlx0SFhxUFxyVV1yZ2x/a3KFSVtxN1BmNU9mNE5lNk5mO1NrOE5mPVNrkIWTkYWRpZWiqpqnpZemmo+fj4ydhIOTi4iZiYiWaW99YGl4UGBwT1xsfYGMjJCbWmNyQFFjOlBnNU5kPlNoT2F3UGJ4SFpwRFhwQVVtPVNqPVJnP1FlRldrSlluUF9yUGFzTl9zS11zR1hsWmNybXSEUl5uT1xtSVpsQ1RmRldpRFZqO1FoNExkNk5mNU5kM0xiNkxjOExlQFJqR1dwS1dtY2h7YGd6P1FnNU5kNlBnM01kM01kM01kN09nOVFprZmkrZmkxLO9zr7Jr6OxmJCfhICRd3aIdHeIYml7U2BxWGh4UGBwV2NzcniGZGx5RVZmOU9kN1BmO1RqRltuVGZ6UGJ2RVptRFluQ1luRVpvQ1htQ1VpRFVpQlRoRVdtQVZrQldsRlhwSFltW2Z4VmNzPU9jOU9kOU9mOU9mOE5lOU9mN09nMkxjM01kMkxjMkxjMUtiMkpiM0tjOU9nQFBnX2d6WGBzOUthNU1lNlBnNE5lMk5kM09lN1FoNU9mzLK9yrO9zLvFqZuol4yahH2Nc3CBdXiLZm2ATVptSFlrSVpsSVhrX2x9g4+fUl9vOVBiNlFmOFBoPVZsQFZrQ1hrRFttQlhtQlhtQ1luR1xxSF1wTmB0TF5yRlhsQVZrOU9mOU9mPFBoQFJoWWZ5V2Z5O1FmNlBnNE5lMkxjM0tjM01kN1FoNU9mNE5lM01kMkxjMU1jMEphMEphMEpjNkpiX2p+Z3KEPVJnNExkNE5lM01kMk5kMk5kM09lNVFnvaKruqOtqZmmhnuLenODdHGCc3aJYml8WmV5UWB1RVZqRlhsSFltUGFzZHeIQldoOFFlNlFmOlJqO1NrN1JnOFNoPFVrPVZqQVdsRFpvSF1wSl9wUGN0TWBxS11xRFZsOk5mOU9mOU9nN0tjUF90UGF1OE5lNU9mNU9mMk5kMkxjM01kNU9mNlBnOFBoNU1lMkxjM01kMUtkMEpjL0liNkxkWWV7TVptOExkM0tjNExmN09pNlBnM01kMU1jNFBmrZOeqpSgj4GQa2Nyamd4cXSFYWl8R1NpTFtwS1xwQ1VpRltuQFVoQ1hrP1ZoPFVpPldrPlluPVVtOlRrN1NpN1NpOFNoNlFmOVJmP1VqQ1psSV5vTGFySF1uS11xSlxwQ1htQFZtPVFpPE5kU2J3SVpuNkxjNU9mNFBmM09lMk5kMk5kM01kM05jO1RqO1RqNExkNE5lM01mMkxlMkxlNkxjWGV4TlltN0xhM0tjNU1lN09pNk5mNU9mNlBnNlBnlISRkoSTg3aHgXuJgIKRZGt7Tl1wP1FnRVVsRlhuP1RpQFZrPVNoO1RoOFFlOlNnO1RoPldtO1VsNlJoNlJoNVFnOFNoNlFmNlFmNk9lOFFlPVZqPVZqQVtsRl1vSV5xSV5xRltwRFZsRVZqY3CDTFtuOE5lNU9mM09lNFBlM09kMk5jNE9kM05jOFFnOlNpNk5mOVFpN1FoNE5lNk5mPE5ka3SFY2x9PE5iNU5kNlBnNU9mMkxjN1FoO1NrO1Nrin2Oin+Pe3KDfXqLbXSEUF1uSFpuQFVqQVZrQ1htPlRpPFVpOlNnOlNnOlVqOVRpPVNoPldtOlVqNFBmMk5kMk5kNlFmN1JnOlVqOlVqOFFnNk9lM05jN1JlP1hsRVtwR1xxSVtvSVtvUGF1Y3CBRFNmOE5jNlBnNlFmM09kMk5jNFBlNlFmNVBlNE1jNU5kNExkNU9mM01kNlBnOU9mQ1RoaXKDYGl4SlttP1RpOE5lN01kNE1jOFBoNk5mNU1liX6MiICPdnOGZmt+SVhrPlNmPVNqOlBnQlhtP1hsOlNpO1ZrPFdsPVhtPVhrPFdqQFZtQVpwOFNoNVBlM05jM05jM09kNVFmOFRpO1ZrPFVrOVJoM01kMkxjNE5lN1BmO1RqQldsTV5wWml8WGd6QFNkOE5jNE1jNU9mNE5lNE5lNE5lNFBmNlJoNE5lNE5lM05jM09lMU1jNE5lOk5mTFtwbHSHXWR2WWR2VWJ1TlpwQ1NqOlBlNk9lNU1lNE5lh4GPhYORcXKGV19yRFVpPlRpPVNqPVZsQltxO1RoN1JnOVRpO1ZrO1ZrOVRnO1RoPFJpQlhvOVJoOlVqOFNoNlFmNFBlM09kMk5jNVBlOlNpOFBoM01kNFBmNlBnNU5kNE1jO1BlTl9xT15xRllqQFVoOE5lNk9lNk5mNE5lNU9mNE5lM09lNFBmM01kNU9mNFBlNFBlNFBmNk5mPU9lWml8YW6BSlVnUF1uV2R3V2N5UmF2RVptPVZqN1BmNE1jeHuKeHuMcHOGV1xwS1dtQ1VrPlRrPVZsPFVrPFVrOlNpOVJoOVRpOVRpO1RoPFJnQldsSV5zOlNpO1RqNlBnNU9mN1NpNVFnNVFmNFBlNU9mNU9mNFBmNVFnNE5lO1RqOU9mQFVqTl9zR1hsQFVoPlRpOE5lN09nOVFpN09nNU9mM01kM09kMU1iM09lNFBmNlFmN1JnNVFnNk9lQ1RmZXWFUmN3OE1gOlBlPlRpSFpwT2B0S2BzSl9yRltuQldsb3uLcXqLcXaKZ2yAWWR4SVhtP1RpPVZsPFVrPldtPldtOlNpOVRpOFFnPlRpQldsR1xxSF1yPFJpOVJoN1BmN1FoNlBnNlJoOFRpNFBlNFBmM09lMk5kMExhNk9lPlRrPlNoSFpwVWZ6RVZqQVZrO1FmOU9mN09nOVFpOFBoN09nNlBnNVFmMk5jM09lMk5kM05jNE9kNFBmNU5iQ1RmXGx8RFluNk9lNFBlNFBlOU9mPlNoQllrRVxuSl9yS2BzSl9wTWBxWWR4aHCFanGEWWR4RVdtQFZtO1RqPFVrPFVrO1RqOFNoNk9lPFBoQVVtP1RpQVZrPVNqOFFnOVJoOFNoNlBnNlBnNlJnM09kMk5kMk5kM09kMk5jNU5kQlhvS2B1U2V5WWt/QlRoQlhtOlBlOU9mOE5lOFFnOVJoOlNpPFVrNE9kMU1iMU1jMU1jMU1jMk5kOlVqN1BkSFlrUGFzPFJpNE5lNFBmNVFmNlFmNlFmN1JlOlNnQlhtRFpvPllqQVhqRVRpUFhtWmF0W2N2UGB3QFZtPlRrOVJoOVJoOlNpOFNoOVJoQ1dvSlx0QldsQFVqPFJqOlBnOVJoOFFlN1FoN1FoNlJnM09kNFBmNFBlNVFmN1RmN1BmQFZrSV5zQ1VpRVdrP1RnQFZrOlNnQlZuPlRrO1FoOVJoO1FoO1RqNlFmMk5jMU1jM09lM09lNVFnOlVqO1RoTV5yQlRoO1FoNU9mM09lM09lNlJnOFRpOFRpN1JnOVJmO1Fm"), c => c.charCodeAt(0));
+const mirror = i => i < 0 ? -i : i > 63 ? 126 - i : i;
+
+// Which original pixel ends up at (r, c), after rotate, flip, then shift
+function source(r, c, s) {
+  r = mirror(r - s.dy); c = mirror(c - s.dx);
+  if (s.flip) c = 63 - c;
+  for (let i = 0; i < s.k; i++) [r, c] = [c, 63 - r];
+  return r * 64 + c;
+}
+
+// True when a patch is made of exactly one original patch's pixels
+function intact(slot, s) {
+  const seen = new Set(), from = new Set();
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++) {
+    const p = source((slot >> 3) * 8 + r, (slot % 8) * 8 + c, s);
+    seen.add(p); from.add((p >> 9) * 8 + ((p % 64) >> 3));
+  }
+  return seen.size === 64 && from.size === 1;
+}
+
+const $ = id => document.getElementById(id);
+const ctx = id => $(id).getContext("2d");
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+const still = {dx: 0, dy: 0, k: 0, flip: false};
+const state = {...still};
+let slot = 27;
+
+function pixel(g, p, x, y, size) {
+  g.fillStyle = `rgb(${RGB[p*3]},${RGB[p*3+1]},${RGB[p*3+2]})`;
+  g.fillRect(x, y, size, size);
+}
+
+function drawImageGrid(id, s) {
+  const g = ctx(id);
+  g.clearRect(0, 0, 432, 432);
+  g.save(); g.translate(24, 24);  // room for the padding, so 64 looks like 64
+  for (let r = 0; r < 64; r++) for (let c = 0; c < 64; c++) pixel(g, source(r, c, s), c*6, r*6, 6);
+  g.fillStyle = "rgba(255,255,255,.55)";
+  for (let i = 1; i < 8; i++) { g.fillRect(i*48, 0, 1, 384); g.fillRect(0, i*48, 384, 1); }
+  g.strokeStyle = css("--move"); g.lineWidth = 3;
+  g.strokeRect((slot % 8)*48 + 1, (slot >> 3)*48 + 1, 46, 46);
+  g.restore();
+}
+
+function drawPadded() {
+  const g = ctx("pad"), s = {...state, dx: 0, dy: 0};
+  for (let r = -4; r < 68; r++) for (let c = -4; c < 68; c++) pixel(g, source(r, c, s), (c+4)*6, (r+4)*6, 6);
+  g.setLineDash([6, 5]); g.lineWidth = 1; g.strokeStyle = "#fff"; g.strokeRect(24, 24, 384, 384);
+  g.setLineDash([]); g.lineWidth = 4; g.strokeStyle = css("--move");
+  g.strokeRect((4-state.dx)*6 + 2, (4-state.dy)*6 + 2, 380, 380);
+}
+
+function drawSequence(id, s) {
+  const g = ctx(id), good = css("--same"), moved = css("--move");
+  let count = 0;
+  g.clearRect(0, 0, 542, 154);
+  for (let t = 0; t < 64; t++) {
+    const x = (t % 16)*34, y = (t >> 4)*39, ok = intact(t, s);
+    for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++)
+      pixel(g, source((t >> 3)*8 + r, (t % 8)*8 + c, s), x + c*4, y + r*4, 4);
+    g.fillStyle = ok ? good : moved; g.fillRect(x, y + 33, 32, 4);
+    count += ok;
+  }
+  return count;
+}
+
+function drawZoom(id, s) {
+  const g = ctx(id);
+  for (let r = 0; r < 8; r++) for (let c = 0; c < 8; c++)
+    pixel(g, source((slot >> 3)*8 + r, (slot % 8)*8 + c, s), c*30, r*30, 30);
+}
+
+function draw() {
+  for (const a of ["dx", "dy"]) {
+    $(a).value = state[a];
+    $(a + "v").textContent = (state[a] > 0 ? "+" : "") + state[a];
+  }
+  drawImageGrid("orig", still); drawImageGrid("out", state); drawPadded();
+  drawSequence("seq0", still);
+  const n = drawSequence("seq1", state);
+  $("score").textContent = `${n} of 64 tokens still hold an original patch's pixels`;
+  $("score").style.color = css(n === 64 ? "--same" : "--move");
+  drawZoom("z0", still); drawZoom("z1", state);
+  $("which").textContent = `Patch ${slot}, which is token ${slot + 1} since CLS is token 0. These 8 x 8 x 3 = 192 values are what the conv turns into that token.`;
+}
+
+for (const a of ["dx", "dy"]) $(a).oninput = e => { state[a] = Number(e.target.value); draw(); };
+$("random").onclick = () => { for (const a of ["dx", "dy"]) state[a] = Math.floor(Math.random()*9) - 4; draw(); };
+$("rot").onclick = () => {
+  // A flip reverses the turn direction, so this keeps the button turning the same way
+  state.k = (state.k + (state.flip ? 3 : 1)) % 4; draw();
+};
+$("flip").onclick = () => { state.flip = !state.flip; draw(); };
+$("reset").onclick = () => { Object.assign(state, still); draw(); };
+for (const id of ["orig", "out"]) $(id).onclick = e => {
+  const b = e.currentTarget.getBoundingClientRect();
+  const at = v => Math.max(0, Math.min(7, Math.floor((v / b.width * 432 - 24) / 48)));
+  slot = at(e.clientY - b.top)*8 + at(e.clientX - b.left); draw();
+};
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+draw();
+</script></body></html>
