@@ -3,6 +3,7 @@
 # Last updated: 2026-12-20
 # File:         vit/evaluate.py
 # Description:  Score saved weights: loss, perplexity, accuracy per split.
+# NOTE: Claude Opus 5.5 helped draft this script
 ##############################################################################
 
 """Score saved weights: loss, perplexity and accuracy per split. No augmentation, no training.

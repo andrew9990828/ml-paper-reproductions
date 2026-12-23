@@ -3,6 +3,7 @@
 # Last updated: 2026-12-20
 # File:         scripts/setup/check_model.py
 # Description:  Self-checks for the ViT in vit/ (attention, then the model).
+# NOTE: Claude Opus 5.5 helped draft this script
 ##############################################################################
 
 """Check that the ViT in vit/ is built correctly.

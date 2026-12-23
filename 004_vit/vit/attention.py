@@ -5,25 +5,7 @@
 # Description:  Multi-head self-attention for the ViT (reference version).
 ##############################################################################
 
-"""Multi-head self-attention, the big new idea compared to a CNN.
-
-A convolution mixes each pixel with its neighbors. Attention lets every token look at
-every other token and learn which ones matter. Each token makes three vectors:
-
-    query (Q)  what am I looking for?
-    key   (K)  what do I contain?
-    value (V)  what do I pass on if someone attends to me?
-
-A token compares its query with every key, turns those scores into percentages,
-then takes that weighted average of the values.
-
-Shape letters:
-    B  batch size       256
-    N  tokens           65   (64 patches + CLS)
-    D  token size       192
-    H  heads            3
-    d  size per head    64   (D / H)
-"""
+"""Multi-head self-attention. Same as an LLM, just no casaul mask"""
 
 import torch
 from torch import nn

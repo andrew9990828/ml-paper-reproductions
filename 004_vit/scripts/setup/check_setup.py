@@ -3,6 +3,7 @@
 # Last updated: 2026-12-20
 # File:         scripts/setup/check_setup.py
 # Description:  Check that PyTorch can train on the GPU.
+# NOTE: Claude Opus 5.5 helped draft this script
 ##############################################################################
 
 """Step 1: check that PyTorch can train on the GPU."""

@@ -3,6 +3,7 @@
 # Last updated: 2026-12-20
 # File:         scripts/setup/compare_splits.py
 # Description:  Leak check: remove image pairs that may overlap across sets.
+# NOTE: Claude Opus 5.5 helped draft this script
 ##############################################################################
 
 """Compare train, val and test, and remove anything that might be in two sets.

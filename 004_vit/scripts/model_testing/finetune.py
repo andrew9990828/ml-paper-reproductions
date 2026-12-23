@@ -3,6 +3,7 @@
 # Last updated: 2026-12-20
 # File:         scripts/model_testing/finetune.py
 # Description:  Train the ViT on Mars: fine-tune the backbone or from scratch.
+# NOTE: Claude Opus 5.5 helped draft this script
 ##############################################################################
 
 """Train the ViT on Mars: fine-tuned from the EuroSAT backbone, or from scratch as the control.

@@ -3,6 +3,7 @@
 # Last updated: 2026-12-20
 # File:         vit/dataset.py
 # Description:  Data pipeline: loaders, normalization, augmentation.
+# NOTE: Claude Opus 5.5 helped draft this script
 ##############################################################################
 
 """Data pipeline for the ViT. It's the same idea as for a CNN.
